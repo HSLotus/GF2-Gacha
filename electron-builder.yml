@@ -1,0 +1,24 @@
+appId: com.mixed.gf2gacha
+productName: GF2 Gacha
+directories:
+  buildResources: build
+files:
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!electron.vite.config.{js,ts,mjs,cjs}'
+  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+asarUnpack:
+  - resources/**
+win:
+  executableName: gf2-gacha
+  target:
+    - nsis
+    - portable
+nsis:
+  artifactName: gf2-gacha-${version}-setup.${ext}
+  shortcutName: GF2 Gacha
+  uninstallDisplayName: GF2 Gacha
+  createDesktopShortcut: always
+npmRebuild: false
+electronDownload:
+  mirror: https://npmmirror.com/mirrors/electron/
