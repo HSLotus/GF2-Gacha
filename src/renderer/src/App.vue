@@ -5,7 +5,6 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import type {
   CatalogView,
   FiveHistoryItem,
-  GachaAuthView,
   GachaSummaryView,
   ManualRecordPayload,
   ManualRecordTarget,
@@ -13,9 +12,7 @@ import type {
   ProgressEvent,
   StandardPoolConfig
 } from '../../shared/types'
-import WindowBar from './components/WindowBar.vue'
 import GachaBarView from './components/GachaBarView.vue'
-import GachaCharts from './components/GachaCharts.vue'
 import GachaProgressDialog from './components/GachaProgressDialog.vue'
 import ManualRecordDialog from './components/ManualRecordDialog.vue'
 import StandardPoolDialog from './components/StandardPoolDialog.vue'
@@ -38,11 +35,9 @@ const TYPE_NAMES: Record<string, string> = {
 }
 const DISPLAY_ORDER = ['3', '4', '6', '7', '1']
 const mode = ref<'incremental' | 'full'>('incremental')
-const viewMode = ref<'bars' | 'charts'>('bars')
 const editMode = ref(false)
 const loading = ref(false)
 const lastError = ref('')
-const auth = ref<GachaAuthView>({ token: '', uid: '', updatedAt: 0 })
 const uids = ref<Array<{ uid: string; lastUpdated: number }>>([])
 const selectedUid = ref('')
 const summary = ref<GachaSummaryView | null>(null)
@@ -52,7 +47,6 @@ const standardPool = ref<StandardPoolConfig>({ characters: [], weapons: [] })
 const standardVisible = ref(false)
 const standardSaving = ref(false)
 const captureVisible = ref(false)
-const captureStarting = ref(false)
 const pendingStartAfterToken = ref(false)
 const taskId = ref('')
 const progressVisible = ref(false)
@@ -66,23 +60,6 @@ const manualInitial = ref<Partial<ManualRecordPayload> | null>(null)
 const manualTarget = ref<ManualRecordTarget | null>(null)
 let disposers: Array<() => void> = []
 
-const tokenFresh = computed(() => {
-  if (!auth.value.updatedAt) return false
-  const updated = new Date(auth.value.updatedAt),
-    now = new Date()
-  return (
-    updated.getFullYear() === now.getFullYear() &&
-    updated.getMonth() === now.getMonth() &&
-    updated.getDate() === now.getDate()
-  )
-})
-const tokenStatus = computed(() =>
-  !auth.value.token
-    ? '尚未获取 GF2 Token'
-    : tokenFresh.value
-      ? 'Token 今日已更新'
-      : 'Token 可能已过期'
-)
 const decoratedModules = computed<Record<string, DecoratedModule>>(() => {
   const result: Record<string, DecoratedModule> = {}
   const characterSet = new Set(standardPool.value.characters)
@@ -91,12 +68,9 @@ const decoratedModules = computed<Record<string, DecoratedModule>>(() => {
     let limited = 0,
       nonLimited = 0
     const history = module.fiveHistory.map((entry) => {
-      const ordinary =
-        typeof entry.isNonLimited === 'boolean'
-          ? entry.isNonLimited
-          : isWeaponEntry(entry.itemType)
-            ? weaponSet.has(entry.name)
-            : characterSet.has(entry.name)
+      const ordinary = isWeaponEntry(entry.itemType)
+        ? weaponSet.has(entry.name)
+        : characterSet.has(entry.name)
       ordinary ? nonLimited++ : limited++
       return { ...entry, isNonLimited: ordinary }
     })
@@ -131,12 +105,19 @@ const typesToShow = computed(() =>
 const manualPoolOptions = computed(() =>
   [...new Set([...DISPLAY_ORDER, ...Object.keys(summary.value?.modules ?? {})])].map((value) => ({
     value,
-    label: TYPE_NAMES[value] ?? value
+    label: TYPE_NAMES[value] ?? value,
+    itemType: ['4', '7'].includes(value) ? '武器' : ['3', '6'].includes(value) ? '角色' : undefined
   }))
 )
 const isWeaponEntry = (itemType: string): boolean => /武器|weapon/i.test(itemType)
-const formatDate = (timestamp?: number): string =>
-  timestamp ? new Date(timestamp).toISOString().slice(0, 10) : ''
+const formatDate = (timestamp?: number): string => {
+  if (!timestamp) return ''
+  const date = new Date(timestamp)
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
 
 const loadSummary = async (): Promise<void> => {
   summary.value = selectedUid.value ? await window.gf2.gacha.getSummary(selectedUid.value) : null
@@ -151,16 +132,49 @@ const selectUid = async (): Promise<void> => {
   await loadSummary()
 }
 
+const confirmCertificateGuide = async (): Promise<boolean> => {
+  const status = await window.gf2.token.certificateStatus()
+  if (status.installed) return true
+
+  try {
+    await ElMessageBox.confirm(
+      `<div class="certificate-guide">
+        <p>接下来会打开 Windows 证书导入向导，请按以下内容填写：</p>
+        <ol>
+          <li><b>存储位置：</b>当前计算机</li>
+          <li>选择“<b>将所有的证书都放入下列存储</b>”</li>
+          <li><b>证书存储：</b>受信任的根证书颁发机构</li>
+        </ol>
+      </div>`,
+      '导入 GF2 代理证书',
+      {
+        confirmButtonText: '我已了解，继续',
+        cancelButtonText: '取消',
+        dangerouslyUseHTMLString: true,
+        customClass: 'certificate-guide-message',
+        closeOnClickModal: false
+      }
+    )
+    await window.gf2.token.openCertificateWizard()
+    pendingStartAfterToken.value = false
+    ElMessage.info('请完成证书安装，然后重新点击“抓取抽卡记录”')
+    return false
+  } catch {
+    return false
+  }
+}
+
 const beginCapture = async (autoStart = false): Promise<void> => {
   pendingStartAfterToken.value = autoStart
-  captureStarting.value = true
   try {
+    if (!(await confirmCertificateGuide())) {
+      pendingStartAfterToken.value = false
+      return
+    }
     await window.gf2.token.startCapture()
     captureVisible.value = true
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '开始获取 Token 失败')
-  } finally {
-    captureStarting.value = false
   }
 }
 const stopCapture = async (): Promise<void> => {
@@ -170,10 +184,6 @@ const stopCapture = async (): Promise<void> => {
 }
 
 const startUpdate = async (): Promise<void> => {
-  if (!auth.value.token) {
-    await beginCapture(true)
-    return
-  }
   lastError.value = ''
   loading.value = true
   progressVisible.value = true
@@ -208,8 +218,12 @@ const handleProgress = async (event: ProgressEvent): Promise<void> => {
     progressVisible.value = false
     const message = String(event.message ?? '抽卡更新失败')
     lastError.value = message
-    if (/access token|authorization|web token|401|403/i.test(message)) {
-      ElMessage.warning('GF2 Token 已失效，请重新获取')
+    if (
+      /access token|authorization|web token|token\s*(?:err(?:or)?|invalid|expired)|401|403/i.test(
+        message
+      )
+    ) {
+      ElMessage.warning('缺少有效的 GF2 Token，正在自动获取')
       await beginCapture(true)
     } else ElMessage.error(message)
   }
@@ -293,8 +307,7 @@ const openEdit = (entry: DecoratedHistory, typeId: string): void => {
     name: entry.name,
     itemType: entry.itemType,
     pulls: entry.gap,
-    date: formatDate(entry.timeNum),
-    isNonLimited: Boolean(entry.isNonLimited)
+    date: formatDate(entry.timeNum)
   }
   manualVisible.value = true
 }
@@ -342,8 +355,7 @@ onMounted(async () => {
     window.gf2.gacha.onProgress((event) => {
       void handleProgress(event)
     }),
-    window.gf2.token.onCaptured((value) => {
-      auth.value = value
+    window.gf2.token.onCaptured(() => {
       captureVisible.value = false
       ElMessage.success('已获取并保存 GF2 Token')
       if (pendingStartAfterToken.value) {
@@ -361,8 +373,7 @@ onMounted(async () => {
     })
   ]
   try {
-    ;[auth.value, catalog.value, standardPool.value] = await Promise.all([
-      window.gf2.auth.get(),
+    ;[catalog.value, standardPool.value] = await Promise.all([
       window.gf2.catalog.get(),
       window.gf2.standardPool.get()
     ])
@@ -379,20 +390,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="app-shell">
-    <WindowBar />
     <main>
-      <section class="page-heading">
-        <div>
-          <span>RECRUITMENT ARCHIVE</span>
-          <h1>少女前线 2 · 抽卡记录</h1>
-          <p>本地字典解析、记录归档与卡池统计均在本机完成。</p>
-        </div>
-        <div class="catalog-chip">
-          <small>HANDBOOK CACHE</small
-          ><b>{{ catalog.characters.length }} / {{ catalog.weapons.length }}</b
-          ><span>角色 / 武器</span>
-        </div>
-      </section>
       <section class="gacha-panel">
         <article class="control-panel">
           <el-select
@@ -408,20 +406,11 @@ onBeforeUnmount(() => {
               value="full"
           /></el-select>
           <el-button type="success" :loading="loading" @click="startUpdate">抓取抽卡记录</el-button>
-          <el-button @click="loadUIDs">刷新 UID</el-button>
           <el-button plain @click="standardVisible = true">常驻配置</el-button>
-          <el-button type="primary" plain :loading="captureStarting" @click="beginCapture(false)"
-            >获取 Token</el-button
-          >
-          <el-button plain :icon="Upload" @click="importBackup">导入</el-button>
-          <el-button plain :icon="Download" @click="exportBackup">导出</el-button>
-          <span class="token-status" :class="{ fresh: tokenFresh, warn: !auth.token }">{{
-            tokenStatus
-          }}</span>
-          <el-radio-group v-model="viewMode" class="view-switch" size="small"
-            ><el-radio-button label="bars">进度条视图</el-radio-button
-            ><el-radio-button label="charts">图表视图</el-radio-button></el-radio-group
-          >
+          <div class="backup-actions">
+            <el-button plain :icon="Upload" @click="importBackup">导入</el-button>
+            <el-button plain :icon="Download" @click="exportBackup">导出</el-button>
+          </div>
         </article>
         <el-alert
           v-if="lastError"
@@ -433,44 +422,41 @@ onBeforeUnmount(() => {
           >{{ lastError }}</el-alert
         >
         <section v-if="summary" class="summary-shell">
-          <div class="summary-actions">
-            <el-tooltip :content="editMode ? '关闭编辑' : '开启编辑'"
-              ><el-button
-                :type="editMode ? 'warning' : 'info'"
-                :icon="Edit"
-                circle
-                plain
-                @click="editMode = !editMode" /></el-tooltip
-            ><el-tooltip content="手动补录"
-              ><el-button
-                type="primary"
-                :icon="Plus"
-                circle
-                plain
-                :disabled="!editMode"
-                @click="openCreate"
-            /></el-tooltip>
-          </div>
           <GachaBarView
-            v-if="viewMode === 'bars'"
             :modules="decoratedModules"
             :type-name-map="TYPE_NAMES"
             :types-to-show="typesToShow"
             :editable="editMode"
             @edit="openEdit"
             @delete="deleteManual"
-          />
-          <GachaCharts
-            v-else
-            :modules="decoratedModules"
-            :type-name-map="TYPE_NAMES"
-            :types-to-show="typesToShow"
-          />
+          >
+            <template #tab-actions>
+              <el-tooltip :content="editMode ? '关闭编辑' : '开启编辑'">
+                <el-button
+                  :type="editMode ? 'warning' : 'info'"
+                  :icon="Edit"
+                  circle
+                  plain
+                  @click="editMode = !editMode"
+                />
+              </el-tooltip>
+              <el-tooltip content="手动补录">
+                <el-button
+                  type="primary"
+                  :icon="Plus"
+                  circle
+                  plain
+                  :disabled="!editMode"
+                  @click="openCreate"
+                />
+              </el-tooltip>
+            </template>
+          </GachaBarView>
         </section>
         <div v-else class="empty-state">
           <div class="empty-emblem">05</div>
           <h3>还没有可展示的抽卡统计</h3>
-          <p>先获取 Token 并抓取记录；本地字典将自动从游戏目录读取。</p>
+          <p>点击抓取记录即可开始；需要授权时将自动引导获取，本地字典也会自动读取。</p>
           <el-button type="primary" @click="startUpdate">开始建立本地档案</el-button>
         </div>
       </section>
@@ -489,6 +475,9 @@ onBeforeUnmount(() => {
       :mode="manualMode"
       :uid="selectedUid"
       :pool-options="manualPoolOptions"
+      :characters="catalog.characters"
+      :weapons="catalog.weapons"
+      :standard-pool="standardPool"
       :initial="manualInitial"
       :loading="manualLoading"
       @submit="submitManual"
@@ -532,62 +521,9 @@ onBeforeUnmount(() => {
     linear-gradient(135deg, #f7f8f3 0, #f1f4ee 55%, #edf1eb 100%);
 }
 main {
-  height: calc(100% - 64px);
+  height: 100%;
   padding: 24px 28px 30px;
   overflow: auto;
-}
-.page-heading {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  max-width: 1500px;
-  margin: 0 auto 18px;
-  padding: 0 4px;
-}
-.page-heading > div:first-child > span {
-  color: #c8654f;
-  font:
-    800 10px/1 'Bahnschrift',
-    'Microsoft YaHei';
-  letter-spacing: 0.2em;
-}
-.page-heading h1 {
-  margin: 7px 0 4px;
-  color: #203b31;
-  font:
-    800 30px/1.12 'Bahnschrift SemiCondensed',
-    'Microsoft YaHei';
-  letter-spacing: -0.025em;
-}
-.page-heading p {
-  margin: 0;
-  color: #819087;
-  font-size: 12px;
-}
-.catalog-chip {
-  display: grid;
-  grid-template-columns: auto auto;
-  gap: 2px 12px;
-  align-items: end;
-  padding: 11px 15px;
-  border: 1px solid #d8dfd8;
-  border-radius: 4px 12px 4px 4px;
-  background: rgb(255 255 255/0.72);
-  box-shadow: 0 8px 24px rgb(45 66 54/0.06);
-}
-.catalog-chip small {
-  grid-column: 1/-1;
-  color: #8c9891;
-  font: 700 8px/1 'Bahnschrift';
-  letter-spacing: 0.16em;
-}
-.catalog-chip b {
-  color: #284c3e;
-  font: 800 20px/1 'Bahnschrift';
-}
-.catalog-chip span {
-  color: #87948d;
-  font-size: 10px;
 }
 .gacha-panel {
   max-width: 1500px;
@@ -605,45 +541,39 @@ main {
   box-shadow: 0 10px 30px rgb(39 57 47/0.07);
   backdrop-filter: blur(12px);
 }
+.backup-actions {
+  display: flex;
+  margin-left: auto;
+}
 .uid-select {
   width: 190px;
 }
 .mode-select {
   width: 180px;
 }
-.token-status {
-  padding: 4px 9px;
-  border-radius: 20px;
-  color: #b87832;
-  background: #fff3df;
-  font-size: 11px;
-  font-weight: 700;
+:global(.certificate-guide-message) {
+  border-top: 4px solid #315f4c;
 }
-.token-status.fresh {
-  color: #2f7d5f;
-  background: #e7f4ed;
+:global(.certificate-guide-message .certificate-guide) {
+  color: #52635a;
+  font-size: 13px;
+  line-height: 1.75;
 }
-.token-status.warn {
-  color: #bd4d46;
-  background: #fbe9e7;
+:global(.certificate-guide-message .certificate-guide p) {
+  margin: 0 0 10px;
 }
-.view-switch {
-  margin-left: auto;
+:global(.certificate-guide-message .certificate-guide ol) {
+  margin: 0;
+  padding-left: 22px;
+}
+:global(.certificate-guide-message .certificate-guide b) {
+  color: #244b3b;
 }
 .error-alert {
   margin-top: 12px;
 }
 .summary-shell {
-  position: relative;
   margin-top: 14px;
-}
-.summary-actions {
-  position: absolute;
-  z-index: 4;
-  top: 15px;
-  right: 16px;
-  display: flex;
-  gap: 8px;
 }
 .empty-state {
   display: grid;
@@ -697,17 +627,6 @@ main {
 @keyframes pulse {
   70% {
     box-shadow: 0 0 0 10px transparent;
-  }
-}
-@media (max-width: 1180px) {
-  .view-switch {
-    margin-left: 0;
-  }
-  .page-heading {
-    align-items: flex-start;
-  }
-  .catalog-chip {
-    display: none;
   }
 }
 </style>

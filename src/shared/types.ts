@@ -85,10 +85,6 @@ export interface GachaSummaryView {
   modules: Record<string, ModuleStats>
 }
 
-export interface ManualSecondaryItem {
-  name: string
-  itemType?: string
-}
 export interface ManualRecordPayload {
   uid: string
   gachaType: string
@@ -97,8 +93,6 @@ export interface ManualRecordPayload {
   itemType: string
   pulls: number
   date?: string
-  isNonLimited?: boolean
-  secondaryItems?: ManualSecondaryItem[]
 }
 export interface ManualRecordTarget {
   uid: string

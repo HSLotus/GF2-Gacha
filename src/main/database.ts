@@ -331,18 +331,19 @@ export class Gf2Database {
     const rows = this.db
       .prepare(
         `
-      SELECT gacha_type, record_id, record_time FROM gacha_records
+      SELECT gacha_type, record_id, record_time, extra_json FROM gacha_records
       WHERE uid=? ORDER BY record_time ASC, record_id ASC
     `
       )
       .all(uid) as Array<Record<string, unknown>>
     const latest = new Map<string, { id: string; time: number }>()
-    rows.forEach((row) =>
+    rows.forEach((row) => {
+      if (parseExtra(row.extra_json).manualGenerated === true) return
       latest.set(asString(row.gacha_type), {
         id: asString(row.record_id),
         time: asNumber(row.record_time)
       })
-    )
+    })
     const insert = this.db.prepare(
       'INSERT INTO gacha_checkpoints(uid,gacha_type,last_record_id,last_record_time) VALUES(?,?,?,?)'
     )

@@ -316,10 +316,7 @@ export class GachaService extends EventEmitter {
             recordId: record.recordId,
             gachaType: record.gachaType,
             poolName: record.poolName,
-            manualObjectId: text(record.extra.manualObjectId),
-            ...(typeof record.extra.isNonLimited === 'boolean'
-              ? { isNonLimited: record.extra.isNonLimited }
-              : {})
+            manualObjectId: text(record.extra.manualObjectId)
           })
           gap = 0
         } else if (record.rankType === 4) {
@@ -346,11 +343,8 @@ export class GachaService extends EventEmitter {
     this.validateManual(input)
     const existing = this.database.getRecords(input.uid)
     const oldest = existing[0]?.recordTime ?? 0
-    let end = this.resolveManualEnd(
-      input.date,
-      oldest ? oldest - 1000 : Date.now() - 30 * 86_400_000
-    )
-    if (oldest && end >= oldest) end = oldest - 1000
+    const fallback = oldest ? oldest - 1000 : Date.now() - 30 * 86_400_000
+    const end = this.resolveManualEnd(input.date, fallback)
     const objectId = manualId()
     const rows = this.buildManualRows(input, objectId, end)
     this.database.replaceRows(input.uid, [], rows)
@@ -414,11 +408,22 @@ export class GachaService extends EventEmitter {
     if (!text(input.name)) throw new Error('highest rarity name is required')
     if (!Number.isInteger(input.pulls) || input.pulls <= 0 || input.pulls > 1000)
       throw new Error('pulls must be between 1 and 1000')
+    const weapon = isWeapon(input.itemType)
+    const catalog = this.database.getCatalog()
+    const catalogItems = weapon ? catalog.weapons : catalog.characters
+    if (catalogItems.length > 0 && !catalogItems.some((item) => item.name === text(input.name)))
+      throw new Error(`selected ${weapon ? 'weapon' : 'character'} is not in catalog`)
+    if (text(input.gachaType) === '1') {
+      const standard = this.database.getStandardPool()
+      const allowed = weapon ? standard.weapons : standard.characters
+      if (!allowed.includes(text(input.name)))
+        throw new Error('standard pool item is not configured')
+    }
   }
 
   private resolveManualEnd(date: string | undefined, fallback: number): number {
     if (!date) return fallback
-    const parsed = Date.parse(`${date}T12:00:00`)
+    const parsed = Date.parse(`${date}T23:59:59.999`)
     return Number.isNaN(parsed) ? fallback : parsed
   }
 
@@ -428,31 +433,12 @@ export class GachaService extends EventEmitter {
     end: number
   ): FetchedRecord[] {
     const itemType = normalizeItemType(input.itemType)
-    const secondary = (input.secondaryItems ?? [])
-      .filter((row) => text(row.name))
-      .map((row) => ({
-        name: text(row.name),
-        itemType: normalizeItemType(row.itemType || itemType)
-      }))
-    const count = Math.min(input.pulls - 1, secondary.length || Math.floor(input.pulls / 10))
-    while (secondary.length < count) secondary.push({ name: `自动生成4星${itemType}`, itemType })
-    const available = Array.from({ length: Math.max(0, input.pulls - 1) }, (_, index) => index + 1)
-    for (let index = available.length - 1; index > 0; index--) {
-      const other = Math.floor(Math.random() * (index + 1))
-      ;[available[index], available[other]] = [available[other], available[index]]
-    }
-    const secondaryPositions = available.slice(0, count).sort((a, b) => a - b)
-    const byPosition = new Map(
-      secondaryPositions.map((position, index) => [position, secondary[index]])
-    )
     return Array.from({ length: input.pulls }, (_, index) => {
       const position = index + 1
       const highest = position === input.pulls
-      const middle = byPosition.get(position)
       const timestamp = end - (input.pulls - position) * 60_000
-      const rank = highest ? 5 : middle ? 4 : 3
-      const name = highest ? text(input.name) : (middle?.name ?? `自动生成3星${itemType}`)
-      const rowType = highest ? itemType : (middle?.itemType ?? itemType)
+      const rank = highest ? 5 : 3
+      const name = highest ? text(input.name) : `自动生成3星${itemType}`
       const extra: Record<string, unknown> = {
         manualGenerated: true,
         manualObjectId: objectId,
@@ -462,13 +448,11 @@ export class GachaService extends EventEmitter {
         isHighest: highest
       }
       if (input.poolName) extra.poolName = input.poolName
-      if (highest && typeof input.isNonLimited === 'boolean')
-        extra.isNonLimited = input.isNonLimited
       return {
         recordId: `${objectId}|${String(position).padStart(4, '0')}`,
         recordTime: timestamp,
         name,
-        itemType: rowType,
+        itemType,
         rankType: rank,
         gachaType: text(input.gachaType),
         poolId: '',

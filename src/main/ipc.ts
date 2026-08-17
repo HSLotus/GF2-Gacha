@@ -10,7 +10,15 @@ import { importBackupFile, writeBackupFile } from './backup'
 import { CatalogService } from './catalog'
 import { Gf2Database } from './database'
 import { GachaService } from './gacha'
-import { installCACert, onToken, setIEProxy, startProxy, stopProxy, unsetIEProxy } from './gf2Proxy'
+import {
+  getCACertStatus,
+  installCACert,
+  onToken,
+  setIEProxy,
+  startProxy,
+  stopProxy,
+  unsetIEProxy
+} from './gf2Proxy'
 
 const backupName = (): string => {
   const date = new Date()
@@ -101,13 +109,12 @@ export const registerIpc = (
   }
   handle('token:start-capture', async () => {
     if (process.platform !== 'win32') throw new Error('GF2 Token 自动获取仅支持 Windows')
+    const certificate = await getCACertStatus(sslCaDir)
+    if (!certificate.installed) {
+      throw new Error('请先完成 GF2 代理证书安装，然后重新点击抓取抽卡记录')
+    }
     captureActive = true
     try {
-      try {
-        await installCACert({ scope: 'user', interactive: false, sslCaDir })
-      } catch {
-        await installCACert({ scope: 'user', interactive: true, sslCaDir })
-      }
       await setIEProxy('127.0.0.1', 8899)
       const result = await startProxy({ port: 8899, sslCaDir })
       if (!result.success) throw new Error(result.error || '启动 GF2 代理失败')
@@ -117,6 +124,10 @@ export const registerIpc = (
       throw error
     }
   })
+  handle('token:certificate-status', () => getCACertStatus(sslCaDir))
+  handle('token:open-certificate-wizard', () =>
+    installCACert({ scope: 'user', interactive: true, sslCaDir })
+  )
   handle('token:stop-capture', cleanupCapture)
 
   const offToken = onToken((token) => {

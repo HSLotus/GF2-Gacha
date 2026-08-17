@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('gf2', {
   },
   auth: { get: () => ipcRenderer.invoke('auth:get') },
   token: {
+    certificateStatus: () => ipcRenderer.invoke('token:certificate-status'),
+    openCertificateWizard: () => ipcRenderer.invoke('token:open-certificate-wizard'),
     startCapture: () => ipcRenderer.invoke('token:start-capture'),
     stopCapture: () => ipcRenderer.invoke('token:stop-capture'),
     onCaptured: (callback: (value: unknown) => void) => on('token:captured', callback)

@@ -20,7 +20,6 @@ const createWindow = (): void => {
     minWidth: 1100,
     minHeight: 700,
     show: false,
-    frame: false,
     autoHideMenuBar: true,
     backgroundColor: '#f3f5ef',
     ...(process.platform === 'win32' ? { icon } : {}),

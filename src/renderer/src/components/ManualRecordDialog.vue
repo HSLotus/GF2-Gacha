@@ -1,8 +1,15 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from 'vue'
+import { ArrowRight } from '@element-plus/icons-vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 
-import type { ManualRecordPayload } from '../../../shared/types'
+import type {
+  CatalogCharacter,
+  CatalogWeapon,
+  ManualRecordPayload,
+  StandardPoolConfig
+} from '../../../shared/types'
+import CatalogItemPickerDialog from './CatalogItemPickerDialog.vue'
 
 type PoolOption = {
   value: string
@@ -17,6 +24,9 @@ const props = defineProps<{
   mode: 'create' | 'edit'
   uid: string
   poolOptions: PoolOption[]
+  characters: CatalogCharacter[]
+  weapons: CatalogWeapon[]
+  standardPool: StandardPoolConfig
   initial?: ManualDialogInitial | null
   loading?: boolean
 }>()
@@ -32,10 +42,9 @@ const form = reactive({
   name: '',
   itemType: '角色',
   pulls: 80,
-  date: '',
-  isNonLimited: false,
-  secondaryText: ''
+  date: ''
 })
+const pickerVisible = ref(false)
 
 const visible = computed({
   get: () => props.modelValue,
@@ -47,6 +56,27 @@ const title = computed(() => (props.mode === 'edit' ? '编辑补录段' : '手�
 const selectedPoolLabel = computed(() => {
   return props.poolOptions.find((item) => item.value === form.gachaType)?.label ?? form.gachaType
 })
+
+const selectedPool = computed(() => props.poolOptions.find((item) => item.value === form.gachaType))
+
+const isStandardPool = computed(() => form.gachaType === '1')
+const fixedItemType = computed(() => selectedPool.value?.itemType)
+const selectableItems = computed(() => {
+  if (form.itemType === '武器') {
+    const allowed = new Set(props.standardPool.weapons)
+    return isStandardPool.value
+      ? props.weapons.filter((item) => allowed.has(item.name))
+      : props.weapons
+  }
+  const allowed = new Set(props.standardPool.characters)
+  return isStandardPool.value
+    ? props.characters.filter((item) => allowed.has(item.name))
+    : props.characters
+})
+const selectedItem = computed(() => selectableItems.value.find((item) => item.name === form.name))
+const pickerTitle = computed(() =>
+  isStandardPool.value ? `选择常驻${form.itemType}` : `选择5星${form.itemType}`
+)
 
 const inferItemType = (gachaType: string): string => {
   const option = props.poolOptions.find((item) => item.value === gachaType)
@@ -80,23 +110,20 @@ const fillForm = (): void => {
   form.itemType = initial.itemType || inferItemType(form.gachaType)
   form.pulls = Number(initial.pulls || 80)
   form.date = formatDateInput(initial.date)
-  form.isNonLimited = Boolean(initial.isNonLimited)
-  form.secondaryText = (initial.secondaryItems ?? []).map((item) => item.name).join('\n')
-}
-
-const parseSecondaryItems = (): { name: string; itemType: string }[] => {
-  return form.secondaryText
-    .split(/\r?\n|[,，、/]/)
-    .map((item) => item.trim())
-    .filter(Boolean)
-    .map((name) => ({
-      name,
-      itemType: form.itemType
-    }))
 }
 
 const handlePoolChange = (value: string): void => {
-  form.itemType = inferItemType(value)
+  const nextType = props.poolOptions.find((item) => item.value === value)?.itemType
+  if (nextType) form.itemType = nextType
+  form.name = ''
+}
+
+const handleItemTypeChange = (): void => {
+  form.name = ''
+}
+
+const selectItem = (item: CatalogCharacter | CatalogWeapon): void => {
+  form.name = item.name
 }
 
 const handleSubmit = (): void => {
@@ -109,7 +136,7 @@ const handleSubmit = (): void => {
     return
   }
   if (!form.name.trim()) {
-    ElMessage.warning('请填写最高级名称')
+    ElMessage.warning(`请选择5星${form.itemType}`)
     return
   }
   if (!Number.isFinite(form.pulls) || form.pulls <= 0) {
@@ -124,9 +151,7 @@ const handleSubmit = (): void => {
     name: form.name.trim(),
     itemType: form.itemType,
     pulls: Number(form.pulls),
-    date: form.date || undefined,
-    isNonLimited: form.isNonLimited,
-    secondaryItems: parseSecondaryItems()
+    date: form.date || undefined
   })
 }
 
@@ -181,9 +206,13 @@ watch(
         </el-select>
       </label>
 
-      <label class="field">
-        <span>5星名称</span>
-        <el-input v-model="form.name" placeholder="名称" />
+      <label class="field item-field">
+        <span>5星{{ form.itemType }}</span>
+        <button type="button" class="item-select" @click="pickerVisible = true">
+          <span v-if="selectedItem">{{ selectedItem.name }}</span>
+          <span v-else class="placeholder">点击打开{{ form.itemType }}列表</span>
+          <el-icon><ArrowRight /></el-icon>
+        </button>
       </label>
 
       <label class="field">
@@ -191,9 +220,13 @@ watch(
         <el-input-number v-model="form.pulls" :min="1" :max="1000" controls-position="right" />
       </label>
 
-      <label class="field">
+      <label v-if="!fixedItemType" class="field">
         <span>类型</span>
-        <el-segmented v-model="form.itemType" :options="['角色', '武器']" />
+        <el-segmented
+          v-model="form.itemType"
+          :options="['角色', '武器']"
+          @change="handleItemTypeChange"
+        />
       </label>
 
       <label class="field">
@@ -205,21 +238,6 @@ watch(
           placeholder="可空"
         />
       </label>
-
-      <label class="field switch-field">
-        <span>是否歪</span>
-        <el-switch v-model="form.isNonLimited" />
-      </label>
-
-      <label class="field secondary-field">
-        <span>中间4星</span>
-        <el-input
-          v-model="form.secondaryText"
-          type="textarea"
-          :rows="4"
-          placeholder="可空，多个名称用换行或逗号分隔"
-        />
-      </label>
     </div>
 
     <template #footer>
@@ -228,6 +246,15 @@ watch(
         <el-button type="primary" :loading="loading" @click="handleSubmit">保存</el-button>
       </div>
     </template>
+
+    <CatalogItemPickerDialog
+      v-model="pickerVisible"
+      :title="pickerTitle"
+      :item-type="form.itemType as '角色' | '武器'"
+      :items="selectableItems"
+      :selected-name="form.name"
+      @select="selectItem"
+    />
   </el-dialog>
 </template>
 
@@ -255,12 +282,39 @@ watch(
   width: 100%;
 }
 
-.switch-field {
-  align-content: start;
+.item-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  height: var(--el-component-size, 32px);
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--el-border-radius-base, 4px);
+  color: var(--el-text-color-regular);
+  background: var(--el-fill-color-blank);
+  box-shadow: 0 0 0 1px var(--el-border-color) inset;
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow var(--el-transition-duration);
 }
-
-.secondary-field {
-  grid-column: 1 / -1;
+.item-select:hover {
+  box-shadow: 0 0 0 1px var(--el-color-primary) inset;
+}
+.item-select > span {
+  color: inherit;
+  font-size: var(--el-font-size-base, 14px);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.item-select .placeholder {
+  color: var(--el-text-color-placeholder);
+  font-weight: 400;
+}
+.item-select .el-icon {
+  color: var(--el-text-color-placeholder);
+  font-size: 14px;
 }
 
 .dialog-actions {

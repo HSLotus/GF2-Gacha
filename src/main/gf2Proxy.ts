@@ -27,6 +27,12 @@ export type Gf2InstallCertOptions = {
 
 type Gf2CertStore = 'CurrentUser' | 'LocalMachine'
 
+export type Gf2CertStatus = {
+  installed: boolean
+  store?: Gf2CertStore
+  thumbprint: string
+}
+
 type Gf2InstallCertResult = {
   ok: boolean
   alreadyInstalled?: boolean
@@ -312,6 +318,17 @@ export const onToken = (handler: (token: string) => void): (() => void) => {
   }
 }
 
+export const getCACertStatus = async (sslCaDir = currentSslCaDir): Promise<Gf2CertStatus> => {
+  if (process.platform !== 'win32') {
+    throw new Error('GF2 Token 自动获取仅支持 Windows')
+  }
+
+  const caFile = await ensureCaFileReady(sslCaDir)
+  const thumbprint = getCertificateThumbprint(caFile)
+  const store = await findInstalledCertificate(thumbprint)
+  return { installed: Boolean(store), store, thumbprint }
+}
+
 export const installCACert = async (
   options: Gf2InstallCertOptions = {}
 ): Promise<Gf2InstallCertResult> => {
@@ -342,8 +359,8 @@ export const installCACert = async (
       })
 
       proc.on('error', reject)
-      proc.on('close', (code) => {
-        resolve({ ok: code === 0, thumbprint })
+      proc.on('spawn', () => {
+        resolve({ ok: true, thumbprint })
       })
     })
   }

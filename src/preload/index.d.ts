@@ -16,6 +16,12 @@ interface Gf2Api {
   window: { minimize(): Promise<void>; toggleMaximize(): Promise<boolean>; close(): Promise<void> }
   auth: { get(): Promise<GachaAuthView> }
   token: {
+    certificateStatus(): Promise<{
+      installed: boolean
+      store?: 'CurrentUser' | 'LocalMachine'
+      thumbprint: string
+    }>
+    openCertificateWizard(): Promise<{ ok: boolean; thumbprint?: string }>
     startCapture(): Promise<{ success: boolean; error?: string }>
     stopCapture(): Promise<void>
     onCaptured(callback: (value: GachaAuthView) => void): () => void

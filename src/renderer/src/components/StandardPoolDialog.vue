@@ -91,30 +91,26 @@ watch(
         >立即更新</el-button
       >
     </div>
-    <div v-loading="loading" class="grid">
+    <div v-loading="loading" class="grid" :class="{ weapons: tab === 'weapons' }">
       <button
         v-for="item in list"
         :key="item.id"
         class="card"
-        :class="{ selected: selectedSet.has(item.name) }"
+        :class="{
+          selected: selectedSet.has(item.name),
+          weapon: tab === 'weapons'
+        }"
         @click="toggle(item.name)"
       >
-        <img :src="item.pic" :alt="item.name" loading="lazy" /><span class="shade" /><em
-          v-if="selectedSet.has(item.name)"
-          ><el-icon><Check /></el-icon></em
-        ><strong>{{ item.name }}</strong>
+        <img :src="item.pic" :alt="item.name" loading="lazy" />
+        <em v-if="selectedSet.has(item.name)"
+          ><el-icon><Check /></el-icon
+        ></em>
       </button>
       <el-empty v-if="!loading && list.length === 0" description="没有匹配项目" />
     </div>
-    <div class="note">
-      <strong>独立维护</strong
-      ><span
-        >角色与武器来自 handbook 列表，当前接口不提供可靠专武关联，因此分别选择且不请求详情。</span
-      >
-    </div>
     <template #footer
       ><div class="footer">
-        <span>配置将保存在本机 SQLite，并用于判断五星是否歪池。</span>
         <div>
           <el-button @click="emit('update:modelValue', false)">取消</el-button
           ><el-button type="primary" :loading="saving" @click="save">保存配置</el-button>
@@ -174,6 +170,10 @@ watch(
   padding: 4px;
   overflow: auto;
 }
+.grid.weapons {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  align-content: start;
+}
 .card {
   position: relative;
   aspect-ratio: 198/278;
@@ -185,6 +185,9 @@ watch(
   cursor: pointer;
   box-shadow: 0 6px 15px rgb(37 55 73/0.06);
 }
+.card.weapon {
+  aspect-ratio: 279/99;
+}
 .card img {
   width: 100%;
   height: 100%;
@@ -193,19 +196,8 @@ watch(
   opacity: 0.54;
   transition: 0.18s;
 }
-.card .shade {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, transparent, rgb(30 43 45/0.58));
-}
-.card strong {
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: 7px;
-  color: white;
-  font-size: 12px;
-  text-shadow: 0 1px 3px #000;
+.card.weapon img {
+  object-fit: contain;
 }
 .card em {
   position: absolute;
@@ -228,22 +220,7 @@ watch(
   filter: none;
   opacity: 1;
 }
-.note {
-  display: flex;
-  gap: 10px;
-  margin-top: 14px;
-  padding: 11px 13px;
-  border-left: 3px solid #4b9291;
-  border-radius: 3px 9px 9px 3px;
-  color: #647989;
-  background: #eef7f5;
-  font-size: 12px;
-}
-.note strong {
-  color: #2f6668;
-}
-.footer > span {
-  color: #8996a2;
-  font-size: 12px;
+.footer {
+  justify-content: flex-end;
 }
 </style>
