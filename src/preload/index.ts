@@ -28,9 +28,7 @@ contextBridge.exposeInMainWorld('gf2', {
   },
   catalog: {
     get: () => ipcRenderer.invoke('catalog:get'),
-    refresh: (force = true) => ipcRenderer.invoke('catalog:refresh', force),
-    onUpdated: (callback: (value: unknown) => void) => on('catalog:updated', callback),
-    onUpdateFailed: (callback: (value: string) => void) => on('catalog:update-failed', callback)
+    refresh: () => ipcRenderer.invoke('catalog:refresh')
   },
   gacha: {
     startUpdate: (mode: GachaMode) => ipcRenderer.invoke('gacha:start', mode),

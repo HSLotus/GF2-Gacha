@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Download, Edit, Plus, Upload } from '@element-plus/icons-vue'
+import { Download, Edit, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type {
   CatalogView,
@@ -41,7 +41,12 @@ const lastError = ref('')
 const uids = ref<Array<{ uid: string; lastUpdated: number }>>([])
 const selectedUid = ref('')
 const summary = ref<GachaSummaryView | null>(null)
-const catalog = ref<CatalogView>({ characters: [], weapons: [], updatedAt: 0 })
+const catalog = ref<CatalogView>({
+  characters: [],
+  weapons: [],
+  updatedAt: 0,
+  imageFailureCount: 0
+})
 const catalogLoading = ref(false)
 const standardPool = ref<StandardPoolConfig>({ characters: [], weapons: [] })
 const standardVisible = ref(false)
@@ -101,6 +106,14 @@ const decoratedModules = computed<Record<string, DecoratedModule>>(() => {
 })
 const typesToShow = computed(() =>
   DISPLAY_ORDER.filter((type) => Number(decoratedModules.value[type]?.total || 0) > 0)
+)
+const missingCatalogText = computed(() =>
+  (summary.value?.missingCatalogItems ?? [])
+    .map((item) => `${item.name}（${item.itemType === 'weapon' ? '武器' : '角色'}）`)
+    .join('、')
+)
+const catalogUpdatedText = computed(() =>
+  catalog.value.updatedAt ? new Date(catalog.value.updatedAt).toLocaleString() : '尚未更新'
 )
 const manualPoolOptions = computed(() =>
   [...new Set([...DISPLAY_ORDER, ...Object.keys(summary.value?.modules ?? {})])].map((value) => ({
@@ -232,11 +245,12 @@ const handleProgress = async (event: ProgressEvent): Promise<void> => {
 const refreshCatalog = async (): Promise<void> => {
   catalogLoading.value = true
   try {
-    catalog.value = await window.gf2.catalog.refresh(true)
+    catalog.value = await window.gf2.catalog.refresh()
     await loadSummary()
-    ElMessage.success(
-      `图鉴已更新：${catalog.value.characters.length} 位角色、${catalog.value.weapons.length} 把武器`
-    )
+    const detail = `图鉴已更新：${catalog.value.characters.length} 位角色、${catalog.value.weapons.length} 把武器`
+    if (catalog.value.imageFailureCount)
+      ElMessage.warning(`${detail}；${catalog.value.imageFailureCount} 张图片下载失败，请稍后重试`)
+    else ElMessage.success(detail)
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '图鉴更新失败')
   } finally {
@@ -362,14 +376,6 @@ onMounted(async () => {
         pendingStartAfterToken.value = false
         void startUpdate()
       }
-    }),
-    window.gf2.catalog.onUpdated((value) => {
-      catalog.value = value
-      void loadSummary()
-      ElMessage.success('今日 GF2 图鉴已自动更新')
-    }),
-    window.gf2.catalog.onUpdateFailed((message) => {
-      ElMessage.warning(message)
     })
   ]
   try {
@@ -407,6 +413,10 @@ onBeforeUnmount(() => {
           /></el-select>
           <el-button type="success" :loading="loading" @click="startUpdate">抓取抽卡记录</el-button>
           <el-button plain @click="standardVisible = true">常驻配置</el-button>
+          <el-button plain :icon="Refresh" :loading="catalogLoading" @click="refreshCatalog"
+            >更新图鉴</el-button
+          >
+          <span class="catalog-updated-at">上次更新：{{ catalogUpdatedText }}</span>
           <div class="backup-actions">
             <el-button plain :icon="Upload" @click="importBackup">导入</el-button>
             <el-button plain :icon="Download" @click="exportBackup">导出</el-button>
@@ -421,6 +431,12 @@ onBeforeUnmount(() => {
           @close="lastError = ''"
           >{{ lastError }}</el-alert
         >
+        <div v-if="missingCatalogText" class="catalog-warning" role="alert">
+          <div>
+            <b>当前图鉴无法匹配以下抽取对象，请点击顶部“更新图鉴”</b>
+            <span>{{ missingCatalogText }}</span>
+          </div>
+        </div>
         <section v-if="summary" class="summary-shell">
           <GachaBarView
             :modules="decoratedModules"
@@ -487,10 +503,7 @@ onBeforeUnmount(() => {
       :characters="catalog.characters"
       :weapons="catalog.weapons"
       :selected="standardPool"
-      :loading="catalogLoading"
       :saving="standardSaving"
-      :updated-at="catalog.updatedAt"
-      @refresh="refreshCatalog"
       @save="savePool"
     />
     <el-dialog
@@ -545,6 +558,11 @@ main {
   display: flex;
   margin-left: auto;
 }
+.catalog-updated-at {
+  color: #7a8b82;
+  font-size: 11px;
+  white-space: nowrap;
+}
 .uid-select {
   width: 190px;
 }
@@ -571,6 +589,32 @@ main {
 }
 .error-alert {
   margin-top: 12px;
+}
+.catalog-warning {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding: 11px 14px;
+  border: 1px solid #e8c98f;
+  border-radius: 8px;
+  color: #805b1d;
+  background: #fdf6e8;
+}
+.catalog-warning div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.catalog-warning b {
+  font-size: 13px;
+}
+.catalog-warning span {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .summary-shell {
   margin-top: 14px;

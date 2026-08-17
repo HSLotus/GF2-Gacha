@@ -22,6 +22,12 @@ export interface CatalogView {
   characters: CatalogCharacter[]
   weapons: CatalogWeapon[]
   updatedAt: number
+  imageFailureCount: number
+}
+
+export interface MissingCatalogItem {
+  name: string
+  itemType: ItemKind
 }
 
 export interface GachaAuthView {
@@ -83,6 +89,7 @@ export interface GachaSummaryView {
   lastTimeByType: Record<string, number>
   typeStats: Record<string, { total: number; fiveStar: number; fourStar: number }>
   modules: Record<string, ModuleStats>
+  missingCatalogItems: MissingCatalogItem[]
 }
 
 export interface ManualRecordPayload {

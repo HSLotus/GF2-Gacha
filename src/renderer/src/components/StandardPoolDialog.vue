@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, Refresh, Search } from '@element-plus/icons-vue'
+import { Check, Search } from '@element-plus/icons-vue'
 import { computed, ref, watch } from 'vue'
 import type { CatalogCharacter, CatalogWeapon, StandardPoolConfig } from '../../../shared/types'
 
@@ -8,13 +8,10 @@ const props = defineProps<{
   characters: CatalogCharacter[]
   weapons: CatalogWeapon[]
   selected: StandardPoolConfig
-  loading?: boolean
   saving?: boolean
-  updatedAt?: number
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
-  refresh: []
   save: [value: StandardPoolConfig]
 }>()
 const tab = ref<'characters' | 'weapons'>('characters')
@@ -28,9 +25,6 @@ const list = computed(() => {
   const keyword = query.value.trim().toLowerCase()
   return keyword ? source.filter((item) => item.name.toLowerCase().includes(keyword)) : source
 })
-const updatedText = computed(() =>
-  props.updatedAt ? new Date(props.updatedAt).toLocaleString() : '尚未更新'
-)
 const toggle = (name: string): void => {
   const key = tab.value
   const next = new Set(draft.value[key])
@@ -86,12 +80,8 @@ watch(
         ]"
       />
       <el-input v-model="query" clearable placeholder="搜索名称" :prefix-icon="Search" />
-      <span>目录更新：{{ updatedText }}</span>
-      <el-button :icon="Refresh" plain :loading="loading" @click="emit('refresh')"
-        >立即更新</el-button
-      >
     </div>
-    <div v-loading="loading" class="grid" :class="{ weapons: tab === 'weapons' }">
+    <div class="grid" :class="{ weapons: tab === 'weapons' }">
       <button
         v-for="item in list"
         :key="item.id"
@@ -107,7 +97,7 @@ watch(
           ><el-icon><Check /></el-icon
         ></em>
       </button>
-      <el-empty v-if="!loading && list.length === 0" description="没有匹配项目" />
+      <el-empty v-if="list.length === 0" description="没有匹配项目" />
     </div>
     <template #footer
       ><div class="footer">
@@ -156,7 +146,7 @@ watch(
 }
 .toolbar {
   display: grid;
-  grid-template-columns: 220px minmax(180px, 1fr) auto auto;
+  grid-template-columns: 220px minmax(180px, 1fr);
   margin-bottom: 14px;
   color: #7a8b9b;
   font-size: 11px;

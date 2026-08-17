@@ -374,13 +374,19 @@ export class Gf2Database {
       rarity: asNumber(row.rarity),
       type: asNumber(row.weapon_type)
     }))
-    return { characters, weapons, updatedAt: asNumber(this.getMeta('catalog_updated_at')) }
+    return {
+      characters,
+      weapons,
+      updatedAt: asNumber(this.getMeta('catalog_updated_at')),
+      imageFailureCount: asNumber(this.getMeta('catalog_image_failure_count'))
+    }
   }
 
   replaceCatalog(
     characters: CatalogCharacter[],
     weapons: CatalogWeapon[],
-    updatedAt: number
+    updatedAt: number,
+    imageFailureCount = 0
   ): void {
     this.transaction(() => {
       this.db.exec('DELETE FROM catalog_characters; DELETE FROM catalog_weapons;')
@@ -395,6 +401,7 @@ export class Gf2Database {
       )
       weapons.forEach((row) => addWeapon.run(row.id, row.name, row.pic, row.rarity, row.type))
       this.setMeta('catalog_updated_at', String(updatedAt))
+      this.setMeta('catalog_image_failure_count', String(imageFailureCount))
     })
   }
 

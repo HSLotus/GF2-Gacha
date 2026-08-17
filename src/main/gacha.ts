@@ -37,6 +37,8 @@ export const parseTimeToMs = (input: unknown): number => {
 
 const timeText = (milliseconds: number): string => new Date(milliseconds).toISOString()
 const isWeapon = (value: string): boolean => /武器|weapon/i.test(value)
+const localCatalogImage = (value: string): string | undefined =>
+  value.startsWith('gf2-image://catalog/') ? value : undefined
 const itemTypeFor = (meta: Gf2ItemMeta): string => (meta.type === 10 ? '角色' : '武器')
 const recordTime = (row: Record<string, unknown>): unknown => row.gacha_timestamp ?? row.time
 const recordItemId = (row: Record<string, unknown>): string => text(row.item_id ?? row.item)
@@ -238,8 +240,9 @@ export class GachaService extends EventEmitter {
     if (!account) throw new Error('gacha account not found')
     const checkpoints = this.database.getCheckpoints(uid)
     const catalog = this.database.getCatalog()
-    const characterImages = new Map(catalog.characters.map((row) => [row.name, row.pic]))
-    const weaponImages = new Map(catalog.weapons.map((row) => [row.name, row.pic]))
+    const charactersByName = new Map(catalog.characters.map((row) => [row.name, row]))
+    const weaponsByName = new Map(catalog.weapons.map((row) => [row.name, row]))
+    const missingCatalogKeys = new Set<string>()
     const summary: GachaSummaryView = {
       gameKey: 'girlfrontline',
       uid,
@@ -252,7 +255,8 @@ export class GachaService extends EventEmitter {
       lastIdByType: checkpoints.ids,
       lastTimeByType: checkpoints.times,
       typeStats: {},
-      modules: {}
+      modules: {},
+      missingCatalogItems: []
     }
     const buckets = new Map<string, StoredRecord[]>()
     for (const record of records) {
@@ -303,13 +307,21 @@ export class GachaService extends EventEmitter {
           module.fiveCount += 1
           if (weapon) module.counts.fiveWeapon += 1
           else module.counts.fiveCharacter += 1
-          const image = weapon
-            ? (weaponImages.get(record.name) ?? characterImages.get(record.name))
-            : (characterImages.get(record.name) ?? weaponImages.get(record.name))
+          const catalogItem = weapon
+            ? (weaponsByName.get(record.name) ?? charactersByName.get(record.name))
+            : (charactersByName.get(record.name) ?? weaponsByName.get(record.name))
+          if (!catalogItem && record.name) {
+            const itemType = weapon ? ('weapon' as const) : ('character' as const)
+            const key = `${itemType}:${record.name}`
+            if (!missingCatalogKeys.has(key)) {
+              missingCatalogKeys.add(key)
+              summary.missingCatalogItems.push({ name: record.name, itemType })
+            }
+          }
           module.fiveHistory.push({
             name: record.name,
             itemType: record.itemType,
-            avatar: image,
+            avatar: localCatalogImage(catalogItem?.pic ?? ''),
             gap,
             time: text(record.extra.timeText) || timeText(record.recordTime),
             timeNum: record.recordTime,

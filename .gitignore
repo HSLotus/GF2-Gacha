@@ -3,3 +3,4 @@ out/
 dist/
 *.log
 .http-mitm-proxy/
+/data/

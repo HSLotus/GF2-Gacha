@@ -108,6 +108,54 @@ describe('SQLite data service', () => {
     db.close()
   })
 
+  it('reports five-star records that cannot be matched to the local catalog', () => {
+    const db = new Gf2Database(':memory:')
+    db.replaceCatalog(
+      [
+        {
+          id: 'character-1',
+          name: '已收录角色',
+          pic: 'gf2-image://catalog/character-1.webp',
+          attribute: 0,
+          role: 0,
+          team: 0
+        }
+      ],
+      [],
+      Date.now()
+    )
+    db.mergeRecords('123456', [
+      {
+        recordId: 'matched',
+        recordTime: 1,
+        name: '已收录角色',
+        itemType: '角色',
+        rankType: 5,
+        gachaType: '3',
+        poolId: '',
+        poolName: '角色池',
+        extra: {}
+      },
+      {
+        recordId: 'missing',
+        recordTime: 2,
+        name: '新角色',
+        itemType: '角色',
+        rankType: 5,
+        gachaType: '3',
+        poolId: '',
+        poolName: '角色池',
+        extra: {}
+      }
+    ])
+
+    const summary = new GachaService(db).getSummary('123456')
+    expect(summary.missingCatalogItems).toEqual([{ name: '新角色', itemType: 'character' }])
+    expect(summary.modules['3'].fiveHistory[0]?.avatar).toBe('gf2-image://catalog/character-1.webp')
+    expect(summary.modules['3'].fiveHistory[1]?.avatar).toBeUndefined()
+    db.close()
+  })
+
   it('exports no token and safely skips duplicate records on import', () => {
     const source = new Gf2Database(':memory:')
     source.saveAuth('secret-token', '10001')

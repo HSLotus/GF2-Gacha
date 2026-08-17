@@ -28,9 +28,7 @@ interface Gf2Api {
   }
   catalog: {
     get(): Promise<CatalogView>
-    refresh(force?: boolean): Promise<CatalogView>
-    onUpdated(callback: (value: CatalogView) => void): () => void
-    onUpdateFailed(callback: (message: string) => void): () => void
+    refresh(): Promise<CatalogView>
   }
   gacha: {
     startUpdate(mode: GachaMode): Promise<UpdateResult>

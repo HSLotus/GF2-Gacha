@@ -50,7 +50,7 @@ export const registerIpc = (
   handle('window:close', () => getWindow()?.close())
   handle('auth:get', () => database.getAuth())
   handle('catalog:get', () => catalog.get())
-  handle('catalog:refresh', (_event, force = true) => catalog.refresh(Boolean(force)))
+  handle('catalog:refresh', () => catalog.refresh())
   handle('gacha:list-uids', () => database.listUIDs())
   handle('gacha:summary', (_event, uid: string) => gacha.getSummary(String(uid || '')))
   handle('gacha:start', (_event, mode: GachaMode) =>
